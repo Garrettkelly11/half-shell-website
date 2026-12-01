@@ -384,113 +384,8 @@ window.hsDrinksAdmin = (function () {
     b.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
   }
 
-  // ═══════════ SPECIALS TAB ═══════════
-  var sp = {};
-  function buildSpecials() {
-    var root = document.getElementById('tab-specials');
-    sp.banner = make('div', { class: 'cat-note', hidden: true, role: 'status' });
-    sp.form = make('form', { class: 'cat-form', hidden: true, novalidate: true });
-    sp.list = make('div', { class: 'cat-list' });
-    buildNight(root);
-    kids(root, [
-      make('div', { class: 'section-title' }, 'Drink specials (bar menu)'),
-      make('p', { class: 'cat-confirm' }, 'Prices come from Toast. A price special shows a lower price on the bar menu for a while; it is display only, so set the matching discount in Toast too. A limited-time drink shows on the bar menu only while its special runs (it must already be in Toast).'),
-      sp.banner,
-      kids(make('div', { class: 'cat-toolbar' }), [make('span', { class: 'spacer' }), button('Add drink special', '', function () { openSpecialForm(null, null); })]),
-      sp.form, sp.list,
-    ]);
-  }
-  function describeSpecial(s) {
-    var when = niceDate(s.startDate) + (s.endDate !== s.startDate ? ' – ' + niceDate(s.endDate) : '');
-    var days = s.days && s.days.length ? ' · ' + s.days.map(function (d) { return d.charAt(0) + d.slice(1).toLowerCase(); }).join(', ') : '';
-    var win = s.start && s.end ? ' · ' + D.clock(s.start) + '–' + D.clock(s.end) : '';
-    return when + days + win;
-  }
-  function drawSpecials() {
-    if (!sp.list) return;
-    clear(sp.list);
-    var now = Date.now(), rank = { live: 0, idle: 1, scheduled: 2, ended: 3 };
-    var items = Object.keys(specials).map(function (id) { return Object.assign({ id: id, _st: D.specialStatus(specials[id], now) }, specials[id]); })
-      .sort(function (a, b) { return rank[a._st] - rank[b._st] || a.startDate.localeCompare(b.startDate); });
-    if (!items.length) { sp.list.appendChild(make('div', { class: 'cat-empty' }, 'No drink specials yet.')); return; }
-    items.forEach(function (s) {
-      var row = make('div', { class: 'cat-row dx-row' + (s._st === 'ended' ? ' off' : '') });
-      var fx = D.findToast(s.drinkId, drinks, toast), t = fx && fx.t, nm = fx ? D.cleanName(fx.t.name) : (drinks[s.drinkId] ? drinks[s.drinkId].name : s.drinkId);
-      var title = s.kind === 'price' ? nm + ' at ' + D.money(s.price) + (t && Number.isInteger(t.price) ? ' (Toast ' + D.money(t.price) + ')' : '') : nm + ' · limited-time';
-      var label = { live: 'live now', idle: 'between times', scheduled: 'scheduled', ended: 'ended' }[s._st];
-      var name = kids(make('div', { class: 'dx-name' }), [make('strong', {}, title), make('span', { class: 'dx-pill ' + s._st }, label),
-        make('div', { class: 'cat-row-meta' }, describeSpecial(s) + (s.note ? ' · ' + s.note : ''))]);
-      kids(row, [name, button('Edit', 'secondary', function () { openSpecialForm(s.id, s); }),
-        armed(button('', 'secondary'), s._st === 'ended' ? 'Remove' : 'End and remove', function () {
-          call('removeSpecial', { id: s.id }).then(function (r) { note(sp.banner, r.ok ? 'Special removed.' : r.error, r.ok ? 'ok' : 'error'); });
-        })]);
-      sp.list.appendChild(row);
-    });
-  }
-  function openSpecialForm(id, s) {
-    var f = clear(sp.form); f.hidden = false;
-    var isNew = !id;
-    s = s || { kind: 'price', days: [], startDate: today(), endDate: D.addDays(today(), 7) };
-    f.appendChild(make('h3', {}, isNew ? 'Add a drink special' : 'Edit special'));
-    var kind = make('select', {});
-    [['price', 'Price special on a drink'], ['limited', 'Limited-time drink (shows only while this runs)']].forEach(function (o) {
-      var op = make('option', { value: o[0] }, o[1]); if (o[0] === s.kind) op.selected = true; kind.appendChild(op);
-    });
-    if (!isNew) kind.disabled = true;
-    var drinkSel = make('select', {}); drinkSel.appendChild(make('option', { value: '' }, 'Choose a drink…'));
-    D.listRows(drinks, toast).forEach(function (r) {
-      if (!r.t) return; // only drinks Toast has
-      var op = make('option', { value: r.id }, r.name + ' (' + toastPrice(r.t) + ')'); if (r.id === s.drinkId) op.selected = true; drinkSel.appendChild(op);
-    });
-    var price = make('input', { type: 'text', inputmode: 'decimal', value: priceText(s.kind === 'price' ? s.price : null), placeholder: '8.00' });
-    var start = make('input', { type: 'date', value: s.startDate }), end = make('input', { type: 'date', value: s.endDate });
-    var cap = function (d) { return d.charAt(0) + d.slice(1).toLowerCase(); };
-    var days = checkGroup(D.DAYS.map(cap), (s.days || []).map(cap), 'Days');
-    var tStart = make('input', { type: 'time', value: s.start || '' }), tEnd = make('input', { type: 'time', value: s.end || '' });
-    var snote = make('input', { type: 'text', maxlength: String(D.LIMITS.note), value: s.note || '', placeholder: 'e.g. Through Thanksgiving' });
-    var preview = make('div', { class: 'cat-note', role: 'status' }), msg = make('div', { class: 'cat-note error', hidden: true, role: 'alert' });
-    var priceField = field('Special price ($)', price, { hint: 'Must be under the Toast price. Display only: ring it in Toast too.' });
-    var grid = kids(make('div', { class: 'cat-form-grid' }), [field('Type', kind, { long: true }), field('Drink', drinkSel, { hint: 'Every drink that is in Toast.' }), priceField,
-      field('Starts', start), field('Ends (last day)', end), group('Days (none ticked = every day)', days.node),
-      field('From time (optional)', tStart, { hint: 'Leave both times blank for all day' }), field('Until time', tEnd, { hint: 'After midnight is fine: 10pm to 2am' }),
-      field('Note for guests (optional)', snote, { long: true })]);
-    function build() {
-      var raw = { kind: kind.value, drinkId: drinkSel.value, startDate: start.value, endDate: end.value, days: days.values().map(function (x) { return x.toUpperCase(); }), start: tStart.value, end: tEnd.value, note: snote.value };
-      if (kind.value === 'price') raw.priceText = price.value;
-      var known = D.listRows(drinks, toast).filter(function (r) { return r.t; }).map(function (r) { return r.id; });
-      var v = D.validateSpecial(raw, known);
-      var fx = v.ok && D.findToast(v.special.drinkId, drinks, toast), t = fx && fx.t;
-      if (v.ok && !t) { v.ok = false; v.errors = ['That drink is not in Toast right now.']; }
-      else if (v.ok && v.special.kind === 'price' && !Number.isInteger(t.price)) { v.ok = false; v.errors = ['Price specials need a drink with a single Toast price (this one has sizes).']; }
-      else if (v.ok && v.special.kind === 'price' && v.special.price >= t.price) { v.ok = false; v.errors = ['A price special has to be under the Toast price (' + D.money(t.price) + ').']; }
-      v.raw = raw; return v;
-    }
-    function sync() {
-      priceField.hidden = kind.value === 'limited';
-      var v = build();
-      if (v.ok) {
-        var t = v.special;
-        preview.className = 'cat-note ok';
-        var fx = D.findToast(t.drinkId, drinks, toast), tn = fx ? D.cleanName(fx.t.name) : t.drinkId;
-        preview.textContent = (t.kind === 'price' ? tn + ' ' + D.money(fx && fx.t.price) + ' → ' + D.money(t.price) : tn + ' shows only during this special') + '. ' + describeSpecial(t) + '.';
-        if (fx && t.kind === 'price' && !(fx.rec && fx.rec.available !== false)) preview.textContent += ' This drink is not on the bar menu yet, so the special will not show until you add it.';
-      } else { preview.className = 'cat-note'; preview.textContent = v.errors[0]; }
-    }
-    f.oninput = f.onchange = sync;
-    var save = make('button', { type: 'submit', class: 'save-btn' }, 'Save special');
-    kids(f, [grid, preview, msg, kids(make('div', { class: 'cat-form-foot' }), [save, button('Cancel', 'secondary', function () { f.hidden = true; })])]);
-    f.onsubmit = function (e) {
-      e.preventDefault();
-      var v = build(); if (!v.ok) { note(msg, v.errors.join(' '), 'error'); return; }
-      save.disabled = true; note(msg, 'Saving…', '');
-      call('saveSpecial', { id: id || undefined, special: v.raw }).then(function (r) {
-        save.disabled = false;
-        if (!r.ok) { note(msg, r.error, 'error'); return; }
-        f.hidden = true; note(sp.banner, 'Special saved.', 'ok');
-      });
-    };
-    sync(); f.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-  }
+  // ═══════════ SPECIALS TAB: the paper specials menu only ═══════════
+  function buildSpecials() { buildNight(document.getElementById('tab-specials')); }
 
   // ═══════════ FOOD AND COCKTAIL SPECIALS: new special, tonight's list, saved list ═══════════
   // The saved list (menu/specialsLibrary) keeps every special a manager makes;
@@ -506,7 +401,7 @@ window.hsDrinksAdmin = (function () {
       intro: 'Food specials print on the front of the paper menu; guests never see them on the website. A new special is saved to your list so you can pick it again another night.',
       namePh: 'e.g. Crab dip', ingPh: 'e.g. jumbo lump, sherry cream, Old Bay', find: 'Find a food special…', copy: 'Copy another night’s food specials', noun: 'special', nouns: 'specials' },
     cocktail: { key: 'cocktails', create: 'Create a new cocktail special', editLib: 'Edit a saved cocktail special', tonight: 'Tonight’s cocktail specials', all: 'All cocktail specials',
-      intro: 'Cocktail specials print on the back of the paper menu; guests never see them on the website. (Price specials for the bar menu on the website are further down.)',
+      intro: 'Cocktail specials print on the back of the paper menu; guests never see them on the website.',
       namePh: 'e.g. Smoked Old Fashioned', ingPh: 'e.g. bourbon, demerara, orange bitters', find: 'Find a cocktail special…', copy: 'Copy another night’s cocktail specials', noun: 'cocktail', nouns: 'cocktails' },
   };
   function kindOf(r) { return r && r.kind === 'cocktail' ? 'cocktail' : 'food'; }
@@ -829,18 +724,17 @@ window.hsDrinksAdmin = (function () {
     var db = firebase.database();
     function watch(path, fn) { var r = db.ref(path); r.on('value', function (s) { fn(s.val()); }, function () {}); refs.push(r); }
     watch('config/drinksPublic', function (v) { isPublic = v === true; if (built) drawStatus(); });
-    watch('menu/drinks', function (v) { drinks = v || {}; if (built) { drawDrinks(); drawSpecials(); } });
-    watch('menu/toastDrinks', function (v) { toast = v || {}; if (built) { drawDrinks(); drawSpecials(); } });
-    watch('menu/drinkSpecials', function (v) { specials = v || {}; if (built) { drawSpecials(); drawDrinks(); } });
+    watch('menu/drinks', function (v) { drinks = v || {}; if (built) drawDrinks(); });
+    watch('menu/toastDrinks', function (v) { toast = v || {}; if (built) drawDrinks(); });
+    watch('menu/drinkSpecials', function (v) { specials = v || {}; if (built) drawDrinks(); });
     watch('menu/nightlySpecials', function (v) {
       nightly = v || {};
       if (built && night.sections.length) { if (night.dirty) drawNight(); else loadNight(); }
     });
     watch('menu/specialsLibrary', function (v) { lib = v || {}; if (built && night.sections.length) drawNight(); });
-    setInterval(function () { if (built && manager) drawSpecials(); }, 60000);
   }
   function stop() { refs.forEach(function (r) { r.off(); }); refs = []; started = false; drinks = {}; specials = {}; nightly = {}; toast = {}; lib = {}; }
-  function buildAll() { if (built) return; built = true; buildDrinks(); buildSpecials(); drawDrinks(); drawSpecials(); }
+  function buildAll() { if (built) return; built = true; buildDrinks(); buildSpecials(); drawDrinks(); }
   return {
     signedIn: function (claims) {
       manager = !!(claims && window.HS_CATALOG && window.HS_CATALOG.isManager(claims));
