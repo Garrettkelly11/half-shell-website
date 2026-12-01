@@ -289,6 +289,20 @@ t('validateNightly', () => {
   assert.ok(C.validateNightly({ date: '2026-11-06', items: [] }).ok, 'an empty night clears the list');
 });
 
+t('cocktail specials: kind on the saved list, cocktails on a night', () => {
+  const c = C.validateLibrarySpecial({ name: 'Smoked Old Fashioned', ingredients: 'bourbon, demerara', price: '15', kind: 'cocktail' });
+  assert.ok(c.ok); assert.strictEqual(c.special.kind, 'cocktail');
+  assert.ok(!('kind' in C.validateLibrarySpecial({ name: 'Crab Dip', kind: 'food' }).special), 'food has no kind');
+  assert.ok(!('kind' in C.validateLibrarySpecial({ name: 'Crab Dip', kind: 'other' }).special), 'unknown kinds are food');
+  const n = C.validateNightly({ date: '2026-11-06', items: [{ name: 'Crab Dip' }], cocktails: [{ name: 'Gimlet', libId: 'c1', price: '12' }, { name: 'Spritz', allergens: 'sulfites' }] });
+  assert.ok(n.ok, n.errors.join()); assert.deepStrictEqual(n.nightly.cocktails.map((i) => i.name), ['Gimlet', 'Spritz']);
+  assert.strictEqual(n.nightly.cocktails[0].price, 1200); assert.strictEqual(n.nightly.cocktails[0].libId, 'c1');
+  assert.deepStrictEqual(C.validateNightly({ date: '2026-11-06', items: [{ name: 'A' }] }).nightly.cocktails, [], 'older pages send no cocktails');
+  const bad = C.validateNightly({ date: '2026-11-06', cocktails: [{ name: '' }] });
+  assert.ok(!bad.ok && /Cocktail 1/.test(bad.errors[0]));
+  assert.ok(!C.validateNightly({ date: '2026-11-06', cocktails: Array.from({ length: 26 }, () => ({ name: 'X' })) }).ok);
+});
+
 t('review fixes: prices, photo links, availability flags', () => {
   assert.strictEqual(C.parsePrice('12,50'), null); assert.strictEqual(C.parsePrice('1,2'), null);
   assert.strictEqual(C.parsePrice('$1,200'), 120000); assert.strictEqual(C.parsePrice(12.999), null); assert.strictEqual(C.parsePrice('12.999'), null);

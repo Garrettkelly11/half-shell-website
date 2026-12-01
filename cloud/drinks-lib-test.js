@@ -193,6 +193,14 @@ const audits = (db) => Object.values(db.data['audit-log'] || {}).map((a) => a.ac
     assert.ok(!db.data.menu.specialsLibrary[a.id]);
     assert.strictEqual(db.data.menu.nightlySpecials['2026-11-06'].items[1].name, 'Crab Dip', 'the night keeps its copy');
     await rejects(dl.removeLibrarySpecial(mgr, { id: a.id }, dep(db)), 'not-found');
+    // Cocktails: own kind, a name can match a food special, saved and marked with the night.
+    const g = await dl.saveLibrarySpecial(mgr, { special: { name: 'Po Boy', kind: 'cocktail', price: '12' } }, dep(db));
+    assert.ok(/^c/.test(g.id)); assert.strictEqual(db.data.menu.specialsLibrary[g.id].kind, 'cocktail');
+    await rejects(dl.saveLibrarySpecial(mgr, { special: { name: 'po boy', kind: 'cocktail' } }, dep(db)), 'already-exists');
+    const r = await dl.saveNightly(mgr, { date: '2026-11-07', items: [], cocktails: [{ name: 'Po Boy', libId: g.id }, { name: 'Spritz' }] }, dep(db));
+    assert.deepStrictEqual([r.count, r.cocktails], [0, 2]);
+    assert.deepStrictEqual(db.data.menu.nightlySpecials['2026-11-07'].cocktails.map((i) => i.name), ['Po Boy', 'Spritz'], 'a cocktail-only night is kept');
+    assert.strictEqual(db.data.menu.specialsLibrary[g.id].lastUsed, '2026-11-07');
   });
 
   await check('uploadDrinkPhoto: manager only, real images only, size, saves with a token', async () => {

@@ -1,6 +1,12 @@
 /**
- * Tonight's food specials as a PDF: one US Letter page (portrait) holding two
- * identical menus, each 4.25" x 11", to cut or fold down the long center line.
+ * Tonight's specials as a two-sided PDF: US Letter pages (portrait), each
+ * holding two identical menus 4.25" x 11", to cut down the long center line.
+ * Page 1 (front) is the food specials with the NC shellfish advisory; page 2
+ * (back) is the cocktail specials. Half Shell's printer flips on the SHORT
+ * edge, which turns the back upside down, so the back is drawn rotated 180°
+ * (it looks upside down on screen and prints right way up). Every half sheet
+ * has food on one side and cocktails on the other. A side with no specials is
+ * left out (a one-page PDF).
  * Layout after Olivero's menu (run-in items: bold NAME, ingredients, bare
  * price), in Half Shell's typefaces (Playfair Display, Lato) and colours,
  * with everything centred on each half.
@@ -9,7 +15,8 @@
  * when a manager exports). The layout (build) runs in Node too, for tests:
  *   build(PDFLib, fontkit, fonts, night) -> Promise<Uint8Array>
  *   fonts: { serif, serifItalic, sans, sansBold } font file bytes
- *   night: { date: 'YYYY-MM-DD', items: [{ name, ingredients, description, allergens, price }] }
+ *   night: { date: 'YYYY-MM-DD', items: [food], cocktails: [cocktail] }, each { name, ingredients, description, allergens, price }
+ *   -> { bytes, fits, nameSize (front), sides: [{ side: 'food' | 'cocktails', fits, nameSize }] }
  * In the page, HS_SPECIALS_PDF.download(night) loads everything and saves
  * the file.
  */
@@ -122,8 +129,120 @@
     });
   }
 
+  /**
+   * Draws one side: two identical panels on a fresh page.
+   * opts: { title, date, items, advisory: true for the shellfish advisory footer,
+   *   flip: true to draw the whole page turned 180° (for a short-edge duplex back) }.
+   * The turn is in the drawing itself, not the page's /Rotate setting, so a print
+   * dialog's auto-rotate can't undo it.
+   */
+  function drawSide(PDFLib, doc, f, c, opts) {
+    var page = doc.addPage([PAGE.w, PAGE.h]);
+    if (opts.flip) page.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(-1, 0, 0, -1, PAGE.w, PAGE.h));
+    var items = (opts.items || []).filter(function (i) { return clean(i.name); });
+
+    // Header and footer are fixed; measured once, drawn on both halves.
+    var headH = 0.62 * IN /* sun + horizon */ + 16 + 46 + 18 + 18;
+    var adv = opts.advisory ? wrap([{ text: ADVISORY, font: f.sans, size: 5.6, track: 0.05, color: NAVY }], PANEL.w - 2 * PANEL.side - 0.1 * IN) : [];
+    var advLead = 7.3, footH = opts.advisory ? 14 + adv.length * advLead : 0;
+    var areaTop = PAGE.h - PANEL.top - headH, areaBottom = PANEL.bottom + footH + 0.3 * IN;
+    var avail = areaTop - areaBottom;
+
+    // Largest name size (9.5pt down to 6.5pt) at which every item fits.
+    // At the smallest size the gaps between items close up too; past that it
+    // doesn't fit (fits: false) and the page asks for fewer or shorter specials.
+    var s = 9.5, blocks, gap, total, measure = function (g) {
+      gap = s * g;
+      total = blocks.reduce(function (a, b) { return a + b.height; }, 0) + gap * Math.max(0, blocks.length - 1);
+    };
+    for (;;) {
+      blocks = itemBlocks(items, f, s); measure(2.1);
+      if (total <= avail || s <= 6.5) break;
+      s = Math.round((s - 0.25) * 100) / 100;
+    }
+    if (total > avail) measure(1.3);
+
+    [0, PANEL.w].forEach(function (x0) {
+      var cx = x0 + PANEL.w / 2, y = PAGE.h - PANEL.top;
+      function centred(text, font, size, track, color, yy) {
+        var w = font.widthOfTextAtSize(text, size) + track * Math.max(0, text.length - 1);
+        if (!track) { page.drawText(text, { x: cx - w / 2, y: yy, size: size, font: font, color: c(color) }); return; }
+        var x = cx - w / 2;
+        for (var i = 0; i < text.length; i++) {
+          page.drawText(text[i], { x: x, y: yy, size: size, font: font, color: c(color) });
+          x += font.widthOfTextAtSize(text[i], size) + track;
+        }
+      }
+      // Sun on the horizon, with two small waves.
+      var r = 0.17 * IN, hz = y - 0.36 * IN;
+      page.drawSvgPath('M ' + (-r) + ' 0 A ' + r + ' ' + r + ' 0 0 1 ' + r + ' 0 Z', { x: cx, y: hz, color: c(ORANGE), scale: 1 });
+      var wave = function (yy, half) {
+        var d = 'M ' + (-half) + ' 0', step = half / 3;
+        for (var k = 0; k < 6; k++) d += ' q ' + step / 2 + ' ' + (k % 2 ? 1.6 : -1.6) + ' ' + step + ' 0';
+        page.drawSvgPath(d, { x: cx, y: yy, borderColor: c(TEAL), borderWidth: 0.9, scale: 1 });
+      };
+      wave(hz - 3.5, 0.42 * IN); wave(hz - 7.5, 0.42 * IN);
+      y = hz - 0.26 * IN - 10;
+      centred('HALF SHELL', f.serif, 10.5, 3.2, NAVY, y);
+      y -= 46;
+      centred(opts.title, f.serifItalic, 40, 0.4, NAVY, y);
+      y -= 18;
+      centred(niceDate(opts.date).toUpperCase(), f.sansBold, 7, 1.9, TEAL, y);
+      y -= 12;
+      page.drawLine({ start: { x: cx - 18, y: y }, end: { x: cx + 18, y: y }, thickness: 1, color: c(ORANGE) });
+
+      // Items, centred as a block in the space between header and footer.
+      var spare = Math.max(0, avail - total), by = areaTop - spare * 0.44;
+      blocks.forEach(function (b, bi) {
+        b.parts.forEach(function (p) {
+          by -= p.gapBefore || 0;
+          p.lines.forEach(function (ln) {
+            by -= p.lead;
+            var lx = cx - ln.width / 2, base = by + (p.lead - ln.height) / 2 + ln.height * 0.18;
+            ln.pieces.forEach(function (pc) {
+              var R = pc.run, x = lx + pc.x;
+              if (!R.track) { page.drawText(pc.text, { x: x, y: base, size: R.size, font: R.font, color: c(R.color) }); return; }
+              for (var i = 0; i < pc.text.length; i++) {
+                var ch = pc.text[i];
+                if (ch !== ' ' && ch !== ' ') page.drawText(ch, { x: x, y: base, size: R.size, font: R.font, color: c(R.color) });
+                x += R.font.widthOfTextAtSize(ch, R.size) + R.track;
+              }
+            });
+          });
+        });
+        if (bi < blocks.length - 1) by -= gap;
+      });
+
+      // Footer (front only): the North Carolina shellfish advisory, required wording.
+      if (!opts.advisory) return;
+      var fy = PANEL.bottom + footH;
+      page.drawLine({ start: { x: cx - 18, y: fy }, end: { x: cx + 18, y: fy }, thickness: 0.8, color: c(ORANGE) });
+      fy -= 14;
+      adv.forEach(function (ln) {
+        var x = cx - ln.width / 2;
+        ln.pieces.forEach(function (pc) {
+          var R = pc.run, xx = x + pc.x;
+          for (var i = 0; i < pc.text.length; i++) {
+            if (pc.text[i] !== ' ') page.drawText(pc.text[i], { x: xx, y: fy, size: R.size, font: R.font, color: c(R.color) });
+            xx += R.font.widthOfTextAtSize(pc.text[i], R.size) + R.track;
+          }
+        });
+        fy -= advLead;
+      });
+    });
+
+    // Cut marks at the top and bottom of the centre line (outside the text);
+    // the centre line is in the same place on both sides.
+    var mid = PAGE.w / 2, grey = c([184, 194, 199]);
+    page.drawLine({ start: { x: mid, y: PAGE.h }, end: { x: mid, y: PAGE.h - 0.22 * IN }, thickness: 0.5, color: grey });
+    page.drawLine({ start: { x: mid, y: 0 }, end: { x: mid, y: 0.22 * IN }, thickness: 0.5, color: grey });
+    if (opts.flip) page.pushOperators(PDFLib.popGraphicsState());
+    return { nameSize: s, fits: total <= avail };
+  }
+
   function build(PDFLib, fontkit, fonts, night) {
     var rgb = PDFLib.rgb, c = function (a) { return rgb(a[0] / 255, a[1] / 255, a[2] / 255); };
+    var has = function (l) { return (l || []).some(function (i) { return clean(i && i.name); }); };
     return PDFLib.PDFDocument.create().then(function (doc) {
       doc.registerFontkit(fontkit);
       doc.setTitle('Half Shell Specials ' + (night.date || ''));
@@ -133,103 +252,15 @@
         doc.embedFont(fonts.sans, { subset: true }), doc.embedFont(fonts.sansBold, { subset: true }),
       ]).then(function (e) {
         var f = { serif: e[0], serifItalic: e[1], sans: e[2], sansBold: e[3] };
-        var page = doc.addPage([PAGE.w, PAGE.h]);
-        var items = (night.items || []).filter(function (i) { return clean(i.name); });
-
-        // Header and footer are fixed; measured once, drawn on both halves.
-        var headH = 0.62 * IN /* sun + horizon */ + 16 + 46 + 18 + 18;
-        var adv = wrap([{ text: ADVISORY, font: f.sans, size: 5.6, track: 0.05, color: NAVY }], PANEL.w - 2 * PANEL.side - 0.1 * IN);
-        var advLead = 7.3, footH = 14 + adv.length * advLead;
-        var areaTop = PAGE.h - PANEL.top - headH, areaBottom = PANEL.bottom + footH + 0.3 * IN;
-        var avail = areaTop - areaBottom;
-
-        // Largest name size (9.5pt down to 6.5pt) at which every item fits.
-        // At the smallest size the gaps between items close up too; past that it
-        // doesn't fit (fits: false) and the page asks for fewer or shorter specials.
-        var s = 9.5, blocks, gap, total, measure = function (g) {
-          gap = s * g;
-          total = blocks.reduce(function (a, b) { return a + b.height; }, 0) + gap * Math.max(0, blocks.length - 1);
-        };
-        for (;;) {
-          blocks = itemBlocks(items, f, s); measure(2.1);
-          if (total <= avail || s <= 6.5) break;
-          s = Math.round((s - 0.25) * 100) / 100;
-        }
-        if (total > avail) measure(1.3);
-
-        [0, PANEL.w].forEach(function (x0) {
-          var cx = x0 + PANEL.w / 2, y = PAGE.h - PANEL.top;
-          function centred(text, font, size, track, color, yy) {
-            var w = font.widthOfTextAtSize(text, size) + track * Math.max(0, text.length - 1);
-            if (!track) { page.drawText(text, { x: cx - w / 2, y: yy, size: size, font: font, color: c(color) }); return; }
-            var x = cx - w / 2;
-            for (var i = 0; i < text.length; i++) {
-              page.drawText(text[i], { x: x, y: yy, size: size, font: font, color: c(color) });
-              x += font.widthOfTextAtSize(text[i], size) + track;
-            }
-          }
-          // Sun on the horizon, with two small waves.
-          var r = 0.17 * IN, hz = y - 0.36 * IN;
-          page.drawSvgPath('M ' + (-r) + ' 0 A ' + r + ' ' + r + ' 0 0 1 ' + r + ' 0 Z', { x: cx, y: hz, color: c(ORANGE), scale: 1 });
-          var wave = function (yy, half) {
-            var d = 'M ' + (-half) + ' 0', step = half / 3;
-            for (var k = 0; k < 6; k++) d += ' q ' + step / 2 + ' ' + (k % 2 ? 1.6 : -1.6) + ' ' + step + ' 0';
-            page.drawSvgPath(d, { x: cx, y: yy, borderColor: c(TEAL), borderWidth: 0.9, scale: 1 });
-          };
-          wave(hz - 3.5, 0.42 * IN); wave(hz - 7.5, 0.42 * IN);
-          y = hz - 0.26 * IN - 10;
-          centred('HALF SHELL', f.serif, 10.5, 3.2, NAVY, y);
-          y -= 46;
-          centred('Specials', f.serifItalic, 40, 0.4, NAVY, y);
-          y -= 18;
-          centred(niceDate(night.date).toUpperCase(), f.sansBold, 7, 1.9, TEAL, y);
-          y -= 12;
-          page.drawLine({ start: { x: cx - 18, y: y }, end: { x: cx + 18, y: y }, thickness: 1, color: c(ORANGE) });
-
-          // Items, centred as a block in the space between header and footer.
-          var spare = Math.max(0, avail - total), by = areaTop - spare * 0.44;
-          blocks.forEach(function (b, bi) {
-            b.parts.forEach(function (p) {
-              by -= p.gapBefore || 0;
-              p.lines.forEach(function (ln) {
-                by -= p.lead;
-                var lx = cx - ln.width / 2, base = by + (p.lead - ln.height) / 2 + ln.height * 0.18;
-                ln.pieces.forEach(function (pc) {
-                  var R = pc.run, x = lx + pc.x;
-                  if (!R.track) { page.drawText(pc.text, { x: x, y: base, size: R.size, font: R.font, color: c(R.color) }); return; }
-                  for (var i = 0; i < pc.text.length; i++) {
-                    var ch = pc.text[i];
-                    if (ch !== ' ' && ch !== '\u00a0') page.drawText(ch, { x: x, y: base, size: R.size, font: R.font, color: c(R.color) });
-                    x += R.font.widthOfTextAtSize(ch, R.size) + R.track;
-                  }
-                });
-              });
-            });
-            if (bi < blocks.length - 1) by -= gap;
-          });
-
-          // Footer: the North Carolina shellfish advisory, required wording.
-          var fy = PANEL.bottom + footH;
-          page.drawLine({ start: { x: cx - 18, y: fy }, end: { x: cx + 18, y: fy }, thickness: 0.8, color: c(ORANGE) });
-          fy -= 14;
-          adv.forEach(function (ln) {
-            var x = cx - ln.width / 2;
-            ln.pieces.forEach(function (pc) {
-              var R = pc.run, xx = x + pc.x;
-              for (var i = 0; i < pc.text.length; i++) {
-                if (pc.text[i] !== ' ') page.drawText(pc.text[i], { x: xx, y: fy, size: R.size, font: R.font, color: c(R.color) });
-                xx += R.font.widthOfTextAtSize(pc.text[i], R.size) + R.track;
-              }
-            });
-            fy -= advLead;
-          });
+        var sides = [];
+        // Front: food (also when the night has nothing at all, so there is always a page).
+        if (has(night.items) || !has(night.cocktails)) sides.push(Object.assign({ side: 'food' }, drawSide(PDFLib, doc, f, c, { title: 'Specials', date: night.date, items: night.items, advisory: true })));
+        // Back: cocktails, turned 180° for the short-edge flip, unless it is the only page.
+        var back = sides.length > 0;
+        if (has(night.cocktails)) sides.push(Object.assign({ side: 'cocktails' }, drawSide(PDFLib, doc, f, c, { title: 'Cocktails', date: night.date, items: night.cocktails, advisory: false, flip: back })));
+        return doc.save().then(function (bytes) {
+          return { bytes: bytes, sides: sides, nameSize: sides[0].nameSize, fits: sides.every(function (x) { return x.fits; }) };
         });
-
-        // Cut marks at the top and bottom of the centre line (outside the text).
-        var mid = PAGE.w / 2, grey = rgb(0.72, 0.76, 0.78);
-        page.drawLine({ start: { x: mid, y: PAGE.h }, end: { x: mid, y: PAGE.h - 0.22 * IN }, thickness: 0.5, color: grey });
-        page.drawLine({ start: { x: mid, y: 0 }, end: { x: mid, y: 0.22 * IN }, thickness: 0.5, color: grey });
-        return doc.save().then(function (bytes) { return { bytes: bytes, nameSize: s, fits: total <= avail }; });
       });
     });
   }

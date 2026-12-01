@@ -40,6 +40,26 @@ const SAMPLE = [
   const huge = await P.build(PDFLib, fontkit, fonts, { date: '2026-11-06', items: many.concat(many, many) });
   assert.strictEqual(huge.fits, false, 'reports when it cannot fit');
 
+  // Two sides: food on the front, cocktails on the back; a side with nothing is left out.
+  const COCKTAILS = [
+    { name: 'Smoked Old Fashioned', ingredients: 'bourbon, demerara, orange bitters', price: 1500 },
+    { name: 'Cucumber Gimlet', ingredients: 'gin, lime, cucumber', description: 'Bright and cold, built for oysters.', price: 1300 },
+  ];
+  const both = await P.build(PDFLib, fontkit, fonts, { date: '2026-11-06', items: SAMPLE, cocktails: COCKTAILS });
+  const bdoc = await PDFLib.PDFDocument.load(both.bytes);
+  assert.strictEqual(bdoc.getPageCount(), 2, 'front and back');
+  assert.deepStrictEqual(bdoc.getPages().map((p) => [p.getSize().width, p.getSize().height]), [[612, 792], [612, 792]]);
+  assert.deepStrictEqual(both.sides.map((x) => x.side), ['food', 'cocktails']); assert.ok(both.fits);
+  const ops = (pg) => { const c = pg.node.Contents(); const one = (r) => Buffer.from(PDFLib.decodePDFRawStream(bdoc.context.lookup(r)).decode()).toString('latin1'); return c.asArray ? c.asArray().map(one).join('\n') : one(pg.node.get(PDFLib.PDFName.of('Contents'))); };
+  assert.ok(/-1 0 0 -1 612 792 cm/.test(ops(bdoc.getPage(1))), 'back drawn turned 180° for the short-edge flip');
+  assert.ok(!/-1 0 0 -1 612 792 cm/.test(ops(bdoc.getPage(0))), 'front not turned');
+  assert.strictEqual(bdoc.getPage(1).getRotation().angle, 0, 'turned in the drawing, not with /Rotate');
+  const drinksOnly = await P.build(PDFLib, fontkit, fonts, { date: '2026-11-06', items: [], cocktails: COCKTAILS });
+  assert.deepStrictEqual(drinksOnly.sides.map((x) => x.side), ['cocktails'], 'cocktails only: one page');
+  assert.strictEqual(out.sides.length, 1, 'food only: one page');
+  const drinksHuge = await P.build(PDFLib, fontkit, fonts, { date: '2026-11-06', items: SAMPLE, cocktails: many.concat(many, many) });
+  assert.ok(drinksHuge.sides[0].fits && !drinksHuge.sides[1].fits && !drinksHuge.fits, 'says which side does not fit');
+
   // The price never starts a line on its own.
   const f = { widthOfTextAtSize: (t, s) => t.length * s * 0.5 };
   const lines = P.wrap([{ text: 'AAAA BBBB', font: f, size: 10, track: 0 }, { text: '  14', font: f, size: 10, track: 0, glue: true }], 50);
@@ -47,5 +67,6 @@ const SAMPLE = [
 
   if (process.argv[2]) fs.writeFileSync(process.argv[2], out.bytes);
   if (process.argv[3]) fs.writeFileSync(process.argv[3], big.bytes);
+  if (process.argv[4]) fs.writeFileSync(process.argv[4], both.bytes);
   console.log('specials-pdf-test: all checks passed (long list at ' + big.nameSize + 'pt, fits: ' + big.fits + ')');
 })().catch((e) => { console.error('FAIL ' + e.stack); process.exit(1); });

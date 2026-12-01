@@ -514,10 +514,12 @@
     return out;
   }
 
-  // ── Food specials: staff only, for the paper sheet ──
+  // ── Food and cocktail specials: staff only, for the paper sheet ──
   // The saved list (menu/specialsLibrary) holds every special a manager has
-  // made; a night (menu/nightlySpecials/{date}) holds its own ordered copies,
-  // each with libId pointing back to the saved one when it came from there.
+  // made (kind 'cocktail' for a cocktail; no kind is food); a night
+  // (menu/nightlySpecials/{date}) holds its own ordered copies, food in items
+  // and cocktails in cocktails, each with libId pointing back to the saved
+  // one when it came from there.
   var LIB_ID = /^[A-Za-z0-9]{1,40}$/;
   function foodItem(it, label, errors) {
     var name = str(it && it.name);
@@ -536,22 +538,25 @@
     return row;
   }
   function validateNightly(input) {
-    var errors = [], src = input || {}, out = { date: str(src.date), items: [] };
+    var errors = [], src = input || {}, out = { date: str(src.date), items: [], cocktails: [] };
     if (!isDate(out.date)) errors.push('Date is needed.');
-    var items = Array.isArray(src.items) ? src.items : [];
-    if (items.length > LIMITS.nightlyItems) errors.push('At most ' + LIMITS.nightlyItems + ' items a night.');
-    items.forEach(function (it, i) {
-      var row = foodItem(it, 'Item ' + (i + 1), errors);
-      if (!row) return;
-      var lid = str(it.libId);
-      if (lid) { if (LIB_ID.test(lid)) row.libId = lid; else errors.push('Item ' + (i + 1) + ' has a bad saved-list link.'); }
-      out.items.push(row);
+    [['items', 'Item', 'food specials'], ['cocktails', 'Cocktail', 'cocktail specials']].forEach(function (k) {
+      var list = Array.isArray(src[k[0]]) ? src[k[0]] : [];
+      if (list.length > LIMITS.nightlyItems) errors.push('At most ' + LIMITS.nightlyItems + ' ' + k[2] + ' a night.');
+      list.forEach(function (it, i) {
+        var row = foodItem(it, k[1] + ' ' + (i + 1), errors);
+        if (!row) return;
+        var lid = str(it.libId);
+        if (lid) { if (LIB_ID.test(lid)) row.libId = lid; else errors.push(k[1] + ' ' + (i + 1) + ' has a bad saved-list link.'); }
+        out[k[0]].push(row);
+      });
     });
     return { ok: errors.length === 0, nightly: out, errors: errors };
   }
-  /** One special for the saved list. */
+  /** One special for the saved list; kind 'cocktail' marks a cocktail (anything else is food). */
   function validateLibrarySpecial(input) {
-    var errors = [], row = foodItem(input || {}, 'The special', errors);
+    var src = input || {}, errors = [], row = foodItem(src, src.kind === 'cocktail' ? 'The cocktail' : 'The special', errors);
+    if (row && src.kind === 'cocktail') row.kind = 'cocktail';
     return { ok: errors.length === 0 && !!row, special: row, errors: errors };
   }
   /** Olivero-style menu price: bare number, cents only when not .00 (1400 -> "14", 1450 -> "14.5", 1425 -> "14.25"). */
