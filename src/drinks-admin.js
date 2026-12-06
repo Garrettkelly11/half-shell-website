@@ -473,7 +473,7 @@ window.hsDrinksAdmin = (function () {
       make('p', { class: 'cat-confirm' }, c.intro),
       s.form,
       make('div', { class: 'section-title' }, c.tonight),
-      make('p', { class: 'cat-confirm' }, 'This is the order they print in. Drag a row, or use the arrows, to move it. Save, then export the PDF: one Letter sheet, two menus side by side on each side; print both sides (flip on the short edge), then cut down the middle.'),
+      make('p', { class: 'cat-confirm' }, 'This is the order they print in. Drag a row, or use the arrows, to move it. Save, then export the PDF: one Letter sheet, two menus side by side on each side; print both sides (flip on the long edge), then cut down the middle.'),
       kids(make('div', { class: 'cat-toolbar' }), [field(c.copy, s.copyEl)]),
       s.rows, s.msg,
       kids(make('div', { class: 'cat-form-foot dx-tonight-foot' }), [s.state, make('span', { class: 'spacer' }), s.pdf, s.save]),
@@ -711,7 +711,7 @@ window.hsDrinksAdmin = (function () {
         var over = out.sides.filter(function (x) { return !x.fits; }).map(function (x) { return x.side === 'cocktails' ? 'cocktail' : 'food'; });
         if (over.length) note(s.msg, 'Too many specials, or too much text, to fit on the ' + over.join(' and ') + ' side: the PDF was made but the list runs too low. Remove one or shorten descriptions, then export again.', 'error');
         else if (saved) note(s.msg, out.sides.length > 1
-          ? 'PDF saved to your downloads. Print both sides on Letter paper at 100% (actual size), flipping on the short edge (the cocktail page looks upside down on screen; that is right), then cut down the middle.'
+          ? 'PDF saved to your downloads. Print both sides on Letter paper at 100% (actual size), flipping on the long edge, then cut down the middle.'
           : 'PDF saved to your downloads (one side: no ' + (food ? 'cocktail' : 'food') + ' specials tonight). Print it on Letter paper at 100% (actual size), then cut down the middle.', 'ok');
       });
     }).catch(function (e) { note(s.msg, 'Could not make the PDF: ' + ((e && e.message) || 'try again') + '.', 'error'); })

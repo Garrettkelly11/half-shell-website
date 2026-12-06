@@ -2,9 +2,8 @@
  * Tonight's specials as a two-sided PDF: US Letter pages (portrait), each
  * holding two identical menus 4.25" x 11", to cut down the long center line.
  * Page 1 (front) is the food specials with the NC shellfish advisory; page 2
- * (back) is the cocktail specials. Half Shell's printer flips on the SHORT
- * edge, which turns the back upside down, so the back is drawn rotated 180°
- * (it looks upside down on screen and prints right way up). Every half sheet
+ * (back) is the cocktail specials, drawn upright like the front (print
+ * flipping on the long edge). Every half sheet
  * has food on one side and cocktails on the other. A side with no specials is
  * left out (a one-page PDF).
  * Layout after Olivero's menu (run-in items: bold NAME, ingredients, bare
@@ -131,14 +130,10 @@
 
   /**
    * Draws one side: two identical panels on a fresh page.
-   * opts: { title, date, items, advisory: true for the shellfish advisory footer,
-   *   flip: true to draw the whole page turned 180° (for a short-edge duplex back) }.
-   * The turn is in the drawing itself, not the page's /Rotate setting, so a print
-   * dialog's auto-rotate can't undo it.
+   * opts: { title, date, items, advisory: true for the shellfish advisory footer }.
    */
   function drawSide(PDFLib, doc, f, c, opts) {
     var page = doc.addPage([PAGE.w, PAGE.h]);
-    if (opts.flip) page.pushOperators(PDFLib.pushGraphicsState(), PDFLib.concatTransformationMatrix(-1, 0, 0, -1, PAGE.w, PAGE.h));
     var items = (opts.items || []).filter(function (i) { return clean(i.name); });
 
     // Header and footer are fixed; measured once, drawn on both halves.
@@ -236,7 +231,6 @@
     var mid = PAGE.w / 2, grey = c([184, 194, 199]);
     page.drawLine({ start: { x: mid, y: PAGE.h }, end: { x: mid, y: PAGE.h - 0.22 * IN }, thickness: 0.5, color: grey });
     page.drawLine({ start: { x: mid, y: 0 }, end: { x: mid, y: 0.22 * IN }, thickness: 0.5, color: grey });
-    if (opts.flip) page.pushOperators(PDFLib.popGraphicsState());
     return { nameSize: s, fits: total <= avail };
   }
 
@@ -255,9 +249,8 @@
         var sides = [];
         // Front: food (also when the night has nothing at all, so there is always a page).
         if (has(night.items) || !has(night.cocktails)) sides.push(Object.assign({ side: 'food' }, drawSide(PDFLib, doc, f, c, { title: 'Specials', date: night.date, items: night.items, advisory: true })));
-        // Back: cocktails, turned 180° for the short-edge flip, unless it is the only page.
-        var back = sides.length > 0;
-        if (has(night.cocktails)) sides.push(Object.assign({ side: 'cocktails' }, drawSide(PDFLib, doc, f, c, { title: 'Cocktails', date: night.date, items: night.cocktails, advisory: false, flip: back })));
+        // Back: cocktails.
+        if (has(night.cocktails)) sides.push(Object.assign({ side: 'cocktails' }, drawSide(PDFLib, doc, f, c, { title: 'Cocktails', date: night.date, items: night.cocktails, advisory: false })));
         return doc.save().then(function (bytes) {
           return { bytes: bytes, sides: sides, nameSize: sides[0].nameSize, fits: sides.every(function (x) { return x.fits; }) };
         });

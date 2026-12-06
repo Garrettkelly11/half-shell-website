@@ -51,9 +51,9 @@ const SAMPLE = [
   assert.deepStrictEqual(bdoc.getPages().map((p) => [p.getSize().width, p.getSize().height]), [[612, 792], [612, 792]]);
   assert.deepStrictEqual(both.sides.map((x) => x.side), ['food', 'cocktails']); assert.ok(both.fits);
   const ops = (pg) => { const c = pg.node.Contents(); const one = (r) => Buffer.from(PDFLib.decodePDFRawStream(bdoc.context.lookup(r)).decode()).toString('latin1'); return c.asArray ? c.asArray().map(one).join('\n') : one(pg.node.get(PDFLib.PDFName.of('Contents'))); };
-  assert.ok(/-1 0 0 -1 612 792 cm/.test(ops(bdoc.getPage(1))), 'back drawn turned 180° for the short-edge flip');
+  assert.ok(!/-1 0 0 -1 612 792 cm/.test(ops(bdoc.getPage(1))), 'back not turned');
   assert.ok(!/-1 0 0 -1 612 792 cm/.test(ops(bdoc.getPage(0))), 'front not turned');
-  assert.strictEqual(bdoc.getPage(1).getRotation().angle, 0, 'turned in the drawing, not with /Rotate');
+  assert.strictEqual(bdoc.getPage(1).getRotation().angle, 0, 'back /Rotate stays 0');
   const drinksOnly = await P.build(PDFLib, fontkit, fonts, { date: '2026-11-06', items: [], cocktails: COCKTAILS });
   assert.deepStrictEqual(drinksOnly.sides.map((x) => x.side), ['cocktails'], 'cocktails only: one page');
   assert.strictEqual(out.sides.length, 1, 'food only: one page');
