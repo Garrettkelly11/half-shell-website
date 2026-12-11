@@ -31,7 +31,11 @@ const SAMPLE = [
   assert.strictEqual(doc.getPageCount(), 1, 'one sheet');
   const { width, height } = doc.getPage(0).getSize();
   assert.deepStrictEqual([width, height], [612, 792], 'US Letter portrait');
-  assert.ok(out.fits && out.nameSize === 9.5, 'four specials fit at full size');
+  assert.ok(out.fits && out.nameSize > 9.5 && out.nameSize <= 12, 'four specials grow past 9.5pt (cap 12pt)');
+  const three = await P.build(PDFLib, fontkit, fonts, { date: '2026-11-06', items: SAMPLE.slice(0, 3) });
+  assert.ok(three.fits && three.nameSize >= out.nameSize, 'fewer specials, same or larger type');
+  const none = await P.build(PDFLib, fontkit, fonts, { date: '2026-11-06', items: [] });
+  assert.ok(none.fits, 'an empty night still builds (QR block alone)');
 
   // Many long specials shrink to fit, down to the floor.
   const many = Array.from({ length: 9 }, (_, i) => Object.assign({}, SAMPLE[i % 4], { name: SAMPLE[i % 4].name + ' ' + (i + 1), description: 'A longer description that runs onto a second line on a narrow card.' }));

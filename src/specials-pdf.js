@@ -8,7 +8,11 @@
  * left out (a one-page PDF).
  * Layout after Olivero's menu (run-in items: bold NAME, ingredients, bare
  * price), in Half Shell's typefaces (Playfair Display, Lato) and colours,
- * with everything centred on each half.
+ * with everything centred on each half, inside a thin navy and orange frame.
+ * The item text grows when the night is short (up to 12pt) and shrinks when
+ * it is long (down to 6.5pt); the gaps between items stretch with it, with a
+ * short orange dash in each. A QR code to hsoysters.com ("See tonight's
+ * oysters") always follows the items, sized and spaced with the text.
  *
  * Vector text with embedded fonts, built by pdf-lib (src/vendor/, loaded only
  * when a manager exports). The layout (build) runs in Node too, for tests:
@@ -28,6 +32,13 @@
   var IN = 72;
   var PAGE = { w: 8.5 * IN, h: 11 * IN };
   var PANEL = { w: PAGE.w / 2, side: 0.42 * IN, top: 0.62 * IN, bottom: 0.5 * IN };
+  var TEXT_SIDE = 0.55 * IN; // item text margin inside each half for 9.5pt names and up; a long night that
+  // has to shrink goes back to the advisory's 0.42in so the lines hold more
+  var FRAME_INSET = 0.25 * IN; // frame distance from the panel edge, inside most printers' margins
+  var GROW = { max: 12, fill: 0.75, stretch: 4.5 }; // largest name size; share of the space a short list may fill; widest gap, in name sizes
+  // QR code for https://hsoysters.com (version 2, error correction M), one string per row, 1 = dark.
+  var QR_URL = 'hsoysters.com';
+  var QR = ["1111111011010010101111111", "1000001001011110101000001", "1011101011110110101011101", "1011101001001110101011101", "1011101001111110001011101", "1000001010001100001000001", "1111111010101010101111111", "0000000001000011000000000", "1010001100101001000100101", "1110100110011101111101011", "0001011101001001011111101", "1010000011111010111011000", "0010011010001001101100001", "0101010111101101101100011", "1111111111101101100001101", "0011000100111010111111000", "1100111011000111111110010", "0000000011000101100010001", "1111111010010000101010001", "1000001001000101100010010", "1011101001111101111110001", "1011101000001001110010110", "1011101010101111100111011", "1000001000011011101110000", "1111111011100110101001001"];
   var NAVY = [0x0e, 0x2d, 0x3a], ORANGE = [0xe8, 0x94, 0x38], TEAL = [0x14, 0x6c, 0x7b];
 
   var ADVISORY = 'CONSUMER ADVISORY — Eating raw, or undercooked oysters, clams or mussels may cause severe illness. ' +
@@ -77,7 +88,10 @@
     words.forEach(function (w, i) {
       w.w = width(w.text, w.run);
       if (w.space) { if (cur.length) { cur.push(w); curW += w.w; } return; }
-      var glue = w.run.glue && cur.length; // a price stays with the word before it
+      // A price stays with the word before it, and so does anything with no
+      // space before it (the comma after a name in bold).
+      var prev = words[i - 1];
+      var glue = cur.length && (w.run.glue || (prev && !prev.space));
       if (curW + w.w > maxW && cur.length && !glue) push();
       cur.push(w); curW += w.w;
     });
@@ -108,7 +122,7 @@
     return best;
   }
 
-  function itemBlocks(items, f, s) {
+  function itemBlocks(items, f, s, side) {
     // s: item name size; everything else scales with it.
     return items.map(function (it) {
       var name = { text: clean(it.name).toUpperCase(), font: f.sansBold, size: s, track: s * 0.06, color: NAVY };
@@ -117,15 +131,25 @@
       if (ing) runs.push({ text: ', ' + ing.toUpperCase(), font: f.sans, size: s, track: s * 0.04, color: NAVY });
       var price = menuPrice(it.price);
       if (price) runs.push({ text: '\u00a0\u00a0' + price, font: f.sans, size: s, track: s * 0.04, color: NAVY, glue: true });
-      var parts = [{ lines: balanced(runs, PANEL.w - 2 * PANEL.side), lead: s * 1.42 }];
+      var W = PANEL.w - 2 * side;
+      var parts = [{ lines: balanced(runs, W), lead: s * 1.42 }];
       var desc = clean(it.description);
-      if (desc) parts.push({ lines: balanced([{ text: desc, font: f.serifItalic, size: s * 1.02, track: 0, color: NAVY }], PANEL.w - 2 * PANEL.side - 0.2 * IN), lead: s * 1.38, gapBefore: s * 0.3 });
+      if (desc) parts.push({ lines: balanced([{ text: desc, font: f.serifItalic, size: s * 1.02, track: 0, color: NAVY }], W - 0.2 * IN), lead: s * 1.38, gapBefore: s * 0.3 });
       var al = (it.allergens || []).map(function (a) { return clean(a).toUpperCase(); });
-      if (al.length) parts.push({ lines: wrap([{ text: 'CONTAINS ' + al.join(' · '), font: f.sans, size: s * 0.66, track: s * 0.09, color: TEAL }], PANEL.w - 2 * PANEL.side), lead: s * 1.05, gapBefore: s * 0.45 });
+      if (al.length) parts.push({ lines: wrap([{ text: 'CONTAINS ' + al.join(' · '), font: f.sans, size: s * 0.66, track: s * 0.09, color: TEAL }], W), lead: s * 1.05, gapBefore: s * 0.45 });
       var h = 0;
       parts.forEach(function (p) { h += (p.gapBefore || 0) + p.lines.length * p.lead; });
       return { parts: parts, height: h };
     });
+  }
+
+  // The QR block scales with the item text: full size (0.78in) from 11.5pt
+  // names up, down to 70% (0.55in) on a crowded night. Returns its sizes and height.
+  function qrBlock(s) {
+    var k = Math.max(0.7, Math.min(1, s / 11.5));
+    var q = { k: k, box: 0.78 * IN * k, caption: 6.6 * k, url: 8 * k };
+    q.height = q.caption + 7 * k + q.box + 5 * k + q.url;
+    return q;
   }
 
   /**
@@ -143,22 +167,35 @@
     var areaTop = PAGE.h - PANEL.top - headH, areaBottom = PANEL.bottom + footH + 0.3 * IN;
     var avail = areaTop - areaBottom;
 
-    // Largest name size (9.5pt down to 6.5pt) at which every item fits.
-    // At the smallest size the gaps between items close up too; past that it
-    // doesn't fit (fits: false) and the page asks for fewer or shorter specials.
-    var s = 9.5, blocks, gap, total, measure = function (g) {
-      gap = s * g;
-      total = blocks.reduce(function (a, b) { return a + b.height; }, 0) + gap * Math.max(0, blocks.length - 1);
-    };
-    for (;;) {
-      blocks = itemBlocks(items, f, s); measure(2.1);
-      if (total <= avail || s <= 6.5) break;
-      s = Math.round((s - 0.25) * 100) / 100;
+    // Name size: a long night shrinks from 9.5pt (down to 6.5pt) until it
+    // fits, closing the gaps up at the floor; a short night grows, up to
+    // GROW.max, while the items and QR block fill at most GROW.fill of the
+    // space. The QR block follows the items after one gap.
+    var n = items.length, blocks, gap, qr, total;
+    function measure(s, g) {
+      blocks = itemBlocks(items, f, s, s < 9.5 ? PANEL.side : TEXT_SIDE); gap = s * g; qr = qrBlock(s);
+      total = blocks.reduce(function (a, b) { return a + b.height; }, 0) + gap * n + qr.height;
+      return total;
     }
-    if (total > avail) measure(1.3);
+    var s = 9.5;
+    for (;;) { measure(s, 2.1); if (total <= avail || s <= 6.5) break; s = Math.round((s - 0.25) * 100) / 100; }
+    if (s === 9.5 && measure(GROW.max, 2.1) <= avail * GROW.fill) s = GROW.max;
+    else if (s === 9.5) {
+      var lo = 9.5, hi = GROW.max;
+      for (var t = 0; t < 16; t++) { var m = (lo + hi) / 2; if (measure(m, 2.1) <= avail * GROW.fill) lo = m; else hi = m; }
+      s = Math.floor(lo * 4) / 4;
+    }
+    measure(s, 2.1);
+    if (total > avail) measure(s, 1.3);
+    // Hand spare height to the gaps (between items, and before the QR block), up to GROW.stretch.
+    var extra = Math.min(Math.max(0, avail - total) * 0.7 / Math.max(1, n), s * GROW.stretch - gap);
+    if (extra > 0) { gap += extra; total += extra * n; }
 
     [0, PANEL.w].forEach(function (x0) {
       var cx = x0 + PANEL.w / 2, y = PAGE.h - PANEL.top;
+      // Frame: navy rule with a fine orange rule just inside it.
+      page.drawRectangle({ x: x0 + FRAME_INSET, y: FRAME_INSET, width: PANEL.w - 2 * FRAME_INSET, height: PAGE.h - 2 * FRAME_INSET, borderColor: c(NAVY), borderWidth: 0.8 });
+      page.drawRectangle({ x: x0 + FRAME_INSET + 3, y: FRAME_INSET + 3, width: PANEL.w - 2 * FRAME_INSET - 6, height: PAGE.h - 2 * FRAME_INSET - 6, borderColor: c(ORANGE), borderWidth: 0.4 });
       function centred(text, font, size, track, color, yy) {
         var w = font.widthOfTextAtSize(text, size) + track * Math.max(0, text.length - 1);
         if (!track) { page.drawText(text, { x: cx - w / 2, y: yy, size: size, font: font, color: c(color) }); return; }
@@ -205,8 +242,23 @@
             });
           });
         });
-        if (bi < blocks.length - 1) by -= gap;
+        // A short orange dash in each gap between items.
+        if (bi < blocks.length - 1) page.drawLine({ start: { x: cx - 10, y: by - gap / 2 }, end: { x: cx + 10, y: by - gap / 2 }, thickness: 0.8, color: c(ORANGE) });
+        by -= gap;
       });
+
+      // QR block: caption, code, address.
+      by -= qr.caption;
+      centred('SEE TONIGHT\'S OYSTERS', f.sansBold, qr.caption, 1.6 * qr.k, TEAL, by);
+      by -= 7 * qr.k + qr.box;
+      var cell = qr.box / QR.length, qx = cx - qr.box / 2;
+      QR.forEach(function (row, r) {
+        for (var col = 0; col < row.length; col++) {
+          if (row[col] === '1') page.drawRectangle({ x: qx + col * cell, y: by + (QR.length - 1 - r) * cell, width: cell + 0.05, height: cell + 0.05, color: c(NAVY) });
+        }
+      });
+      by -= 5 * qr.k + qr.url;
+      centred(QR_URL, f.serifItalic, qr.url, 0, NAVY, by);
 
       // Footer (front only): the North Carolina shellfish advisory, required wording.
       if (!opts.advisory) return;
