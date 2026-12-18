@@ -1600,5 +1600,26 @@ var OYSTERS = [
     photoUrl: null,
     photoAlt: "No Photo",
     price: null
+  },
+  {
+    id: "top-shellf",
+    name: "Top SHELLf",
+    salinity: "high",
+    salinityText: "classic southern salt",
+    region: "nc",
+    origin: "Ward Creek",
+    farmer: "Shuckleford Banks Shellfish",
+    farmerUrl: "https://www.facebook.com/p/Shuckleford-Banks-Shellfish-100092347608009/",
+    species: "Crassostrea Virginica",
+    farmingMethod: "off-bottom suspension",
+    growOut: "18-24 months",
+    seasonalAvailability: "Year-Round",
+    size: "Medium",
+    shell: "Deep cup with a craggy exterior",
+    tastingNotes: "A southern oyster through and through. This Top SHELLf experience has a strong salinity and a rich vegetal brine.",
+    notable: "Archeologists have documented signs around the Shackleford Bank area of a long history of humans cultivating oysters, long before European settlers arrived in the area.",
+    photoUrl: null,
+    photoAlt: "No Photo",
+    price: null
   }
 ];
